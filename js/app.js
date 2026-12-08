@@ -111,6 +111,8 @@ function viewToday() {
   <h2 class="sec">Start a session</h2>
   <ul class="tpls">${rows}</ul>
 
+  <button class="past-link" data-act="go" data-v="past">Log a session you did on another day</button>
+
   <h2 class="sec">Log something else</h2>
   <div class="acts">${ACTIVITIES.map(a => `<button data-act="logOpen" data-v="${a.type}">${a.type}</button>`).join('')}</div>
   `;
@@ -179,6 +181,7 @@ function viewSession() {
       ${hint ? `<div class="hint ${hint.type}"><p>${h(hint.text)}</p>${hint.weight ? `<button data-act="useW" data-ei="${ei}" data-w="${hint.weight}">Use ${hint.weight} kg</button>` : ''}</div>` : ''}
       <div class="sets">${ex.sets.map((t, si) => setRow(ex, si, t, ei)).join('')}</div>
       <div class="set-actions">
+        ${editing ? `<button data-act="tickAll" data-ei="${ei}">Tick all sets</button>` : ''}
         <button data-act="addSet" data-ei="${ei}">Add a set</button>
         <button data-act="rmSet" data-ei="${ei}"${ex.sets.length <= 1 ? ' disabled' : ''}>Remove last set</button>
         <button data-act="moveEx" data-ei="${ei}" data-d="-1"${ei === 0 ? ' disabled' : ''}>Move earlier</button>
@@ -195,7 +198,7 @@ function viewSession() {
   <header class="sess c-${colorOf(s)}">
     <div class="sess-top">
       <div>
-        <p class="kicker">${editing ? 'Editing' : 'In progress'}</p>
+        <p class="kicker">${editing ? (s.isNew ? `Logging ${shortDate(s.date)}` : 'Editing') : 'In progress'}</p>
         <h1>${h(s.title)}</h1>
       </div>
       ${editing ? '' : `<div class="timer" data-live="elapsed">${clock((Date.now() - s.startTime) / 1000)}</div>`}
@@ -221,7 +224,7 @@ function viewSession() {
     <textarea data-in="notes" rows="3" placeholder="Anything to remember for next time">${h(s.notes)}</textarea>
     <div class="final">
       ${editing
-        ? `<button class="primary" data-act="saveEdit">Save changes</button><button data-act="cancelEdit">Cancel</button>`
+        ? `<button class="primary" data-act="saveEdit">${s.isNew ? 'Save session' : 'Save changes'}</button><button data-act="cancelEdit">Cancel</button>`
         : `<button class="primary" data-act="finish">Finish workout</button><button data-act="discard">Discard</button>`}
     </div>
   </section>`;
@@ -306,6 +309,19 @@ function viewLog() {
   ${l.id ? '<button class="del-l quiet" data-act="logDel">Delete this entry</button>' : ''}`;
 }
 
+function viewPast() {
+  ui.pastDate ??= st.iso(new Date(Date.now() - 864e5));
+  const rows = templates(stage().idx).map(t => `<li class="tpl c-${t.color}">
+      <div class="grow"><h3>${h(t.title)}</h3><p>${h(t.where)}</p></div>
+      <button class="start" data-act="pastStart" data-id="${t.id}">Log</button></li>`).join('');
+  return `
+  <header class="page"><p class="kicker">Backlog</p><h1>Log a past session</h1></header>
+  <section class="opts"><div class="opt"><div class="grow"><h3>Day</h3><p>When you did it.</p></div>
+    <input type="date" data-in="pastDate" value="${h(ui.pastDate)}" max="${st.iso()}"></div></section>
+  <p class="help">Pick the session, then fill in your weights and reps and tick the sets you did. Pole, stretching and the rest have their own day picker under "Log something else" on Today.</p>
+  <ul class="tpls">${rows}</ul>`;
+}
+
 function viewSettings() {
   const s = S.settings;
   return `
@@ -339,7 +355,7 @@ function nav() {
   const items = [['today', 'Today'], ['session', 'Session'], ['history', 'History'], ['settings', 'Settings']];
   return items.map(([v, l]) => {
     const dis = v === 'session' && !S.active && !ui.editing;
-    return `<button class="${ui.view === v || (v === 'today' && ui.view === 'log' && ui.logFrom === 'today') || (v === 'history' && ui.view === 'log' && ui.logFrom === 'history') ? 'on' : ''}" data-act="go" data-v="${v}"${dis ? ' disabled' : ''}>${svg(v)}<span>${l}${v === 'session' && S.active ? '<b class="live"></b>' : ''}</span></button>`;
+    return `<button class="${ui.view === v || (v === 'today' && (ui.view === 'past' || (ui.view === 'log' && ui.logFrom === 'today'))) || (v === 'history' && ui.view === 'log' && ui.logFrom === 'history') ? 'on' : ''}" data-act="go" data-v="${v}"${dis ? ' disabled' : ''}>${svg(v)}<span>${l}${v === 'session' && S.active ? '<b class="live"></b>' : ''}</span></button>`;
   }).join('');
 }
 
@@ -357,7 +373,7 @@ function restBar() {
 const $view = document.getElementById('view'), $nav = document.getElementById('nav'), $rest = document.getElementById('restbar'), $toast = document.getElementById('toast');
 function render(keepScroll = true) {
   const y = window.scrollY;
-  const v = { today: viewToday, session: viewSession, history: viewHistory, settings: viewSettings, log: viewLog }[ui.view] || viewToday;
+  const v = { today: viewToday, session: viewSession, history: viewHistory, settings: viewSettings, log: viewLog, past: viewPast }[ui.view] || viewToday;
   $view.innerHTML = v();
   $view.dataset.view = ui.view;
   $nav.innerHTML = nav();
@@ -458,8 +474,19 @@ const actions = {
   editLog: b => { const s = S.sessions.find(x => x.id === b.dataset.id); ui.log = { id: s.id, title: s.title, duration: s.duration || 0, date: s.date, notes: s.notes || '' }; ui.logFrom = 'history'; go('log'); },
   card: b => { ui.openCard = ui.openCard === b.dataset.id ? null : b.dataset.id; render(); },
   edit: b => { ui.editing = structuredClone(S.sessions.find(x => x.id === b.dataset.id)); ui.exIdx = 0; go('session'); },
-  saveEdit: () => { const i = S.sessions.findIndex(x => x.id === ui.editing.id); S.sessions[i] = ui.editing; ui.openCard = ui.editing.id; ui.editing = null; persist(); toast('Changes saved'); go('history'); },
-  cancelEdit: () => { ui.editing = null; go('history'); },
+  saveEdit: () => {
+    const e = ui.editing, isNew = e.isNew; delete e.isNew;
+    if (isNew) S.sessions.push(e); else { const i = S.sessions.findIndex(x => x.id === e.id); S.sessions[i] = e; }
+    ui.openCard = e.id; ui.histDay = null; ui.histMonth = null; ui.editing = null; persist(); toast(isNew ? 'Session saved' : 'Changes saved'); go('history');
+  },
+  cancelEdit: () => { const wasNew = ui.editing?.isNew; ui.editing = null; go(wasNew ? 'past' : 'history'); },
+  pastStart: b => {
+    if (!ui.pastDate) return;
+    const s = buildSession(tplById(b.dataset.id));
+    Object.assign(s, { date: ui.pastDate, startTime: new Date(ui.pastDate + 'T12:00:00').getTime(), completed: true, isNew: true, duration: 0 });
+    delete s.restEnd; ui.editing = s; ui.exIdx = 0; go('session');
+  },
+  tickAll: b => { cur().exercises[+b.dataset.ei].sets.forEach(t => t.done = true); render(); },
   del: b => { const s = S.sessions.find(x => x.id === b.dataset.id); if (!confirm(`Delete ${s.title} on ${shortDate(s.date)}?`)) return; S.sessions = S.sessions.filter(x => x !== s); persist(); render(); },
   month: b => { const m = ui.histMonth; let mm = m.m + +b.dataset.d, y = m.y; if (mm < 0) { mm = 11; y--; } if (mm > 11) { mm = 0; y++; } ui.histMonth = { y, m: mm }; ui.histDay = null; render(); },
   day: b => { ui.histDay = b.dataset.v || null; render(); },
@@ -506,6 +533,7 @@ document.addEventListener('change', e => {
   if (t.dataset.in === 'planStart' && t.value) { S.settings.planStart = t.value; persist(); render(); }
   if (t.dataset.in === 'date' && t.value && ui.editing) ui.editing.date = t.value;
   if (t.dataset.in === 'logDate' && t.value && ui.log) ui.log.date = t.value;
+  if (t.dataset.in === 'pastDate' && t.value) ui.pastDate = t.value;
 });
 document.addEventListener('input', e => {
   const t = e.target, f = t.dataset.in; if (!f) return;
@@ -519,4 +547,10 @@ document.addEventListener('focusin', e => { if (e.target.matches('.step input'))
 
 render(false);
 if (S.active) keepAwake(true);
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
+}
