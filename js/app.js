@@ -1,8 +1,8 @@
-import { EX, TAGS, templates, stageFor } from './plan.js';
+import { EX, TAGS, ACTIVITIES, templates, stageFor } from './plan.js';
 import * as st from './store.js';
 
 let S = st.load();
-const ui = { view: S.active ? 'session' : 'today', exIdx: 0, histMonth: null, histDay: null, editing: null, openCard: null, toast: '' };
+const ui = { view: S.active ? 'session' : 'today', exIdx: 0, histMonth: null, histDay: null, editing: null, openCard: null, log: null, logFrom: 'today' };
 const persist = () => st.save(S);
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -14,7 +14,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const longDate = d => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 const shortDate = s => { const d = st.parseDay(s); return `${DAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`; };
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? '' : Math.round(n * 10) / 10; };
-const COLORS = { gym: 'crimson', home: 'olive', home_bb: 'berry', ht_stop: 'berry', imported: 'plum' };
+const COLORS = { gym: 'crimson', home: 'olive', short_gym: 'olive', home_bb: 'berry', ht_stop: 'berry', activity: 'forest', imported: 'plum' };
 const colorOf = s => COLORS[s.template] || 'plum';
 const unitOf = key => EX[key]?.kind === 'time' ? 'sec' : 'reps';
 const icon = (name) => ({
@@ -110,6 +110,9 @@ function viewToday() {
 
   <h2 class="sec">Start a session</h2>
   <ul class="tpls">${rows}</ul>
+
+  <h2 class="sec">Log something else</h2>
+  <div class="acts">${ACTIVITIES.map(a => `<button data-act="logOpen" data-v="${a.type}">${a.type}</button>`).join('')}</div>
   `;
 }
 
@@ -178,6 +181,8 @@ function viewSession() {
       <div class="set-actions">
         <button data-act="addSet" data-ei="${ei}">Add a set</button>
         <button data-act="rmSet" data-ei="${ei}"${ex.sets.length <= 1 ? ' disabled' : ''}>Remove last set</button>
+        <button data-act="moveEx" data-ei="${ei}" data-d="-1"${ei === 0 ? ' disabled' : ''}>Move earlier</button>
+        <button data-act="moveEx" data-ei="${ei}" data-d="1"${ei >= s.exercises.length - 1 ? ' disabled' : ''}>Move later</button>
         <button data-act="rmEx" data-ei="${ei}" class="quiet">Remove exercise</button>
       </div>
       <div class="pager">
@@ -222,7 +227,18 @@ function viewSession() {
   </section>`;
 }
 
+function activityCard(s) {
+  return `<article class="card c-forest">
+    <button class="card-h" data-act="editLog" data-id="${s.id}">
+      <div class="grow"><h3>${h(s.title)}</h3>
+      <p>${shortDate(s.date)}${s.duration ? `, ${s.duration} min` : ''}${s.notes ? `. ${h(s.notes)}` : ''}</p></div>
+      <span class="quiet edit-l">Edit</span>
+    </button>
+  </article>`;
+}
+
 function sessionCard(s) {
+  if (s.template === 'activity') return activityCard(s);
   const open = ui.openCard === s.id;
   const sets = s.exercises.reduce((n, e) => n + e.sets.filter(t => t.done).length, 0);
   const back = s.back ? { fine: 'Back fine next morning', sore: 'Back a bit sore next morning', flare: 'Back flare next morning' }[s.back] : '';
@@ -266,10 +282,28 @@ function viewHistory() {
       <button data-act="month" data-d="1" aria-label="Next month">${svg('right')}</button>
     </div>
     <div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<em>${x}</em>`).join('')}${cells}</div>
-    <div class="legend"><span><b class="c-crimson"></b>Gym day</span><span><b class="c-olive"></b>Home</span><span><b class="c-berry"></b>Second hip thrust day</span></div>
+    <div class="legend"><span><b class="c-crimson"></b>Gym day</span><span><b class="c-olive"></b>Home</span><span><b class="c-berry"></b>Second hip thrust day</span><span><b class="c-forest"></b>Pole and other</span></div>
   </section>
   ${ui.histDay ? `<p class="filter">Showing ${shortDate(ui.histDay)}. <button data-act="day" data-v="">Show all</button></p>` : ''}
   <div class="cards">${shown.length ? shown.map(sessionCard).join('') : '<p class="empty">Finished sessions show up here. Start one from Today.</p>'}</div>`;
+}
+
+function viewLog() {
+  const l = ui.log; if (!l) { ui.view = 'today'; return viewToday(); }
+  return `
+  <header class="page"><p class="kicker">${l.id ? 'Edit' : 'Log'}</p><h1>${h(l.title)}</h1></header>
+  <div class="acts pick">${ACTIVITIES.map(a => `<button data-act="logType" data-v="${a.type}" aria-pressed="${l.title === a.type}">${a.type}</button>`).join('')}</div>
+  <section class="opts">
+    <div class="opt"><div class="grow"><h3>Minutes</h3></div>
+      <div class="step sm"><button data-act="logMin" data-d="-5" aria-label="5 minutes less">${svg('minus')}</button><output>${l.duration}</output><button data-act="logMin" data-d="5" aria-label="5 minutes more">${svg('plus')}</button></div></div>
+    <div class="opt"><div class="grow"><h3>Day</h3></div><input type="date" data-in="logDate" value="${h(l.date)}"></div>
+  </section>
+  <textarea data-in="logNotes" rows="3" placeholder="${l.title === 'Pole' ? 'Moves you worked on, how your grip felt' : 'Anything worth remembering'}">${h(l.notes)}</textarea>
+  <div class="final">
+    <button class="primary" data-act="logSave">${l.id ? 'Save changes' : 'Save'}</button>
+    <button data-act="logCancel">Cancel</button>
+  </div>
+  ${l.id ? '<button class="del-l quiet" data-act="logDel">Delete this entry</button>' : ''}`;
 }
 
 function viewSettings() {
@@ -305,7 +339,7 @@ function nav() {
   const items = [['today', 'Today'], ['session', 'Session'], ['history', 'History'], ['settings', 'Settings']];
   return items.map(([v, l]) => {
     const dis = v === 'session' && !S.active && !ui.editing;
-    return `<button class="${ui.view === v ? 'on' : ''}" data-act="go" data-v="${v}"${dis ? ' disabled' : ''}>${svg(v)}<span>${l}${v === 'session' && S.active ? '<b class="live"></b>' : ''}</span></button>`;
+    return `<button class="${ui.view === v || (v === 'today' && ui.view === 'log' && ui.logFrom === 'today') || (v === 'history' && ui.view === 'log' && ui.logFrom === 'history') ? 'on' : ''}" data-act="go" data-v="${v}"${dis ? ' disabled' : ''}>${svg(v)}<span>${l}${v === 'session' && S.active ? '<b class="live"></b>' : ''}</span></button>`;
   }).join('');
 }
 
@@ -323,7 +357,7 @@ function restBar() {
 const $view = document.getElementById('view'), $nav = document.getElementById('nav'), $rest = document.getElementById('restbar'), $toast = document.getElementById('toast');
 function render(keepScroll = true) {
   const y = window.scrollY;
-  const v = { today: viewToday, session: viewSession, history: viewHistory, settings: viewSettings }[ui.view] || viewToday;
+  const v = { today: viewToday, session: viewSession, history: viewHistory, settings: viewSettings, log: viewLog }[ui.view] || viewToday;
   $view.innerHTML = v();
   $view.dataset.view = ui.view;
   $nav.innerHTML = nav();
@@ -408,6 +442,20 @@ const actions = {
     ui.openCard = s.id; ui.histDay = null; ui.histMonth = null; toast('Workout saved'); go('history');
   },
   discard: () => { if (!confirm('Discard this session? Nothing from it will be saved.')) return; S.active = null; persist(); keepAwake(false); go('today'); },
+  moveEx: b => { const s = cur(), i = +b.dataset.ei, j = i + +b.dataset.d; if (j < 0 || j >= s.exercises.length) return;
+    [s.exercises[i], s.exercises[j]] = [s.exercises[j], s.exercises[i]]; ui.exIdx = j; changed(); render(); },
+  logOpen: b => { const a = ACTIVITIES.find(x => x.type === b.dataset.v); ui.log = { title: a.type, duration: a.minutes, date: st.iso(), notes: '' }; ui.logFrom = 'today'; go('log'); },
+  logType: b => { const a = ACTIVITIES.find(x => x.type === b.dataset.v); const l = ui.log; if (!l.id && l.duration === (ACTIVITIES.find(x => x.type === l.title)?.minutes)) l.duration = a.minutes; l.title = a.type; render(); },
+  logMin: b => { ui.log.duration = Math.max(5, Math.min(600, ui.log.duration + +b.dataset.d)); render(); },
+  logSave: () => {
+    const l = ui.log;
+    if (l.id) { const i = S.sessions.findIndex(x => x.id === l.id); S.sessions[i] = { ...S.sessions[i], ...l }; }
+    else S.sessions.push({ id: st.uid(), template: 'activity', startTime: Date.now(), exercises: [], tags: [], completed: true, back: null, ...l });
+    persist(); ui.log = null; toast(`${l.title} saved`); go(ui.logFrom);
+  },
+  logCancel: () => { ui.log = null; go(ui.logFrom); },
+  logDel: () => { const l = ui.log; if (!confirm(`Delete ${l.title} on ${shortDate(l.date)}?`)) return; S.sessions = S.sessions.filter(x => x.id !== l.id); persist(); ui.log = null; go(ui.logFrom); },
+  editLog: b => { const s = S.sessions.find(x => x.id === b.dataset.id); ui.log = { id: s.id, title: s.title, duration: s.duration || 0, date: s.date, notes: s.notes || '' }; ui.logFrom = 'history'; go('log'); },
   card: b => { ui.openCard = ui.openCard === b.dataset.id ? null : b.dataset.id; render(); },
   edit: b => { ui.editing = structuredClone(S.sessions.find(x => x.id === b.dataset.id)); ui.exIdx = 0; go('session'); },
   saveEdit: () => { const i = S.sessions.findIndex(x => x.id === ui.editing.id); S.sessions[i] = ui.editing; ui.openCard = ui.editing.id; ui.editing = null; persist(); toast('Changes saved'); go('history'); },
@@ -457,10 +505,12 @@ document.addEventListener('change', e => {
   }
   if (t.dataset.in === 'planStart' && t.value) { S.settings.planStart = t.value; persist(); render(); }
   if (t.dataset.in === 'date' && t.value && ui.editing) ui.editing.date = t.value;
+  if (t.dataset.in === 'logDate' && t.value && ui.log) ui.log.date = t.value;
 });
 document.addEventListener('input', e => {
   const t = e.target, f = t.dataset.in; if (!f) return;
-  const s = cur();
+  if (f === 'logNotes') { ui.log.notes = t.value; return; }
+  const s = cur(); if (!s) return;
   if (f === 'w' || f === 'r') { const set = s.exercises[+t.dataset.ei].sets[+t.dataset.si]; set[f] = t.value.replace(',', '.'); changed(); }
   else if (f === 'notes') { s.notes = t.value; changed(); }
   else if (f === 'duration' && ui.editing) ui.editing.duration = parseInt(t.value) || 0;

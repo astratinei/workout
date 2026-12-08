@@ -62,11 +62,13 @@ export function templates(stageIdx) {
   return [
     {
       id: 'gym', title: 'Gym day', color: 'crimson', minutes: '60–75 min', where: 'Gym, once a week',
-      note: 'One machine at a time. Hip thrusts and abductions first, then whatever is free. Rest 1.5–2 minutes.',
+      note: 'One machine at a time, hip thrusts first. Exercises on the same machine sit together. Rest 1.5–2 minutes.',
       warmup: ['10 minutes on the elliptical'],
+      // Grouped by machine: abduction + adduction, leg curl + leg extension, chest press + rear delt fly.
       exercises: [
-        e('ht_machine', four), e('abduction', four), e('chest_press', 3), e('row', 3), e('leg_curl', 3),
-        e('leg_ext', 2), e('adduction', 3), e('rear_delt', 3),
+        e('ht_machine', four), e('abduction', four), e('adduction', 3),
+        e('leg_curl', 3), e('leg_ext', 2),
+        e('chest_press', 3), e('rear_delt', 3), e('row', 3),
         ...(stageIdx >= 2 ? [e('kickback', 3)] : []),
         ...(stageIdx >= 3 ? [e('smith_rdl', 2)] : []),
         e('dead_bug', 2),
@@ -78,6 +80,12 @@ export function templates(stageIdx) {
       warmup: ['2 minutes marching or jumping jacks, or dance to a song', 'Cat-cow × 8', 'Banded lateral walks, 2 × 10 steps each way', 'Band pull-aparts × 15'],
       finish: ['2 minutes of 90/90 breathing, feet on the couch'],
       exercises: [e('bridge', 3), e('clamshell', 3), e('split_squat', 3), e('dead_bug', 3), e('side_plank', 3)],
+    },
+    {
+      id: 'short_gym', title: 'Short gym session', color: 'olive', minutes: '30 min', where: 'Gym, instead of a home session',
+      note: 'Counts as a home session. Hip thrusts stay on your gym day and second hip thrust day.',
+      warmup: ['5 minutes on the elliptical'],
+      exercises: [e('abduction', 3), e('adduction', 2), e('split_squat', 3), e('dead_bug', 3), e('side_plank', 2)],
     },
     {
       id: 'home_bb', title: 'Home with barbell hip thrust', color: 'berry', minutes: '35 min', where: 'Home, counts as your second hip thrust day',
@@ -96,5 +104,10 @@ export function templates(stageIdx) {
     },
   ];
 }
+
+export const ACTIVITIES = [
+  { type: 'Pole', minutes: 60 }, { type: 'Stretching', minutes: 20 }, { type: 'Yoga', minutes: 30 },
+  { type: 'Cardio', minutes: 30 }, { type: 'Walk', minutes: 45 }, { type: 'Other', minutes: 30 },
+];
 
 export const TAGS = ['Period', 'Back sore', 'Low energy', 'Bad sleep', 'Sick', 'Great session'];
