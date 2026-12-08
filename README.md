@@ -1,5 +1,7 @@
 # Hourglass
 
+> **Moved:** Hourglass now lives inside Cycle as the Workouts tab: https://astratinei.github.io/cycle/ . This standalone version is no longer updated.
+
 A private workout log built around my training plan. It runs offline on my phone.
 No account and no server. The data stays on the phone.
 
